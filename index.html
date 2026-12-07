@@ -94,6 +94,51 @@ body {
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <link rel="manifest" href="index.manifest.json">
 
+		<script>
+		// ==== ARCANA 独自追加：iOS Safari / PWA 用オーディオ・アンロック ====
+		// Godot の AudioContext（window.GodotAudio.ctx）はユーザー操作前に
+		// 生成されるため、iOS では 'suspended'（割り込み時は 'interrupted'）
+		// のまま止まる。エンジン内部（WASM のメインループ＝
+		// requestAnimationFrame 経由）からの resume() は DOM イベント
+		// ハンドラの外で実行されるため、iOS の「ユーザー操作の中で同期的に
+		// 呼ぶこと」という条件を満たせず黙って弾かれる。
+		// ここでは本物の DOM ジェスチャハンドラの中で同期的に resume()
+		// する。リスナは消さずに残し、回線割り込み等で再び止まった場合も
+		// 次のタップで復帰できるようにする。
+		// （ゲーム側の AudioUnlock Autoload と二重対策。競合しない。）
+		(function () {
+			function unlockAudio() {
+				var audio = window.GodotAudio;
+				if (!audio || !audio.ctx) {
+					return;
+				}
+				var ctx = audio.ctx;
+				if (ctx.state === 'running') {
+					return;
+				}
+				try {
+					ctx.resume();
+				} catch (e) { /* 状態遷移中などは無視して次の操作で再試行 */ }
+				// iOS の作法：ジェスチャハンドラ内で無音バッファを1回鳴らすと
+				// コンテキストの開始が確定しやすい。
+				try {
+					var buffer = ctx.createBuffer(1, 1, 22050);
+					var source = ctx.createBufferSource();
+					source.buffer = buffer;
+					source.connect(ctx.destination);
+					source.start(0);
+				} catch (e) { /* 無視 */ }
+			}
+			['pointerdown', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown'].forEach(function (type) {
+				window.addEventListener(type, unlockAudio, { capture: true, passive: true });
+			});
+			document.addEventListener('visibilitychange', function () {
+				if (!document.hidden) {
+					unlockAudio();
+				}
+			});
+		}());
+		</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -112,7 +157,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":46136912,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":46140316,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
