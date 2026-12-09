@@ -65,7 +65,11 @@ body {
    確認）、帯の位置にシェル側でアートのパネルを重ねる方式に
    した。パネルの位置と大きさは下のスクリプトがウィンドウ
    比率から計算する。pointer-events: none で入力はキャンバス
-   へ素通しする（帯は元々ゲームの入力対象外の領域）。 */
+   へ素通しする（帯は元々ゲームの入力対象外の領域）。
+   2026-12-09 追加：パネル幅は帯いっぱいにせず、帯の内側に
+   安全マージン（64 論理px）を空ける。ゲーム UI が帯へ
+   食い込んだ状態（実機報告あり）でもパネルが UI に一切
+   かぶらないようにするため。詳細は下のスクリプト側の注記。 */
 .side-art {
 	position: absolute;
 	z-index: 1;
@@ -237,8 +241,19 @@ body {
 		// レターボックス帯の位置にアートパネルを合わせる。
 		// ゲームの論理比率（1152x720）とウィンドウ比率の差から
 		// 帯の幅／高さを計算し、帯がある側のパネルだけを表示する。
+		// ただし帯の内側には安全マージン（SAFETY_INSET_LOGICAL＝
+		// 64 論理px）を空ける。ゲームの UI は本来コンテンツ領域
+		// （1152x720）の内側に収まる設計だが、レイアウトの
+		// はみ出しや表示状態の差異で帯の領域へ数十論理px
+		// 食い込むことがあり（2026-12-09 実機報告：ガチャ画面の
+		// タイトル文字が帯へ約38論理px、▶ボタンがコンテンツ端
+		// から約31論理px はみ出してパネルに隠れた）、不透明な
+		// パネルを帯いっぱいに敷くとその UI を覆ってしまう。
+		// マージンを引いた残りが細すぎる（12px 未満）場合は
+		// パネル自体を出さない。
 		(function () {
 			var RATIO = 1152 / 720;
+			var SAFETY_INSET_LOGICAL = 64;
 			var panels = {
 				left: document.getElementById('side-art-left'),
 				right: document.getElementById('side-art-right'),
@@ -249,12 +264,23 @@ body {
 				var w = window.innerWidth;
 				var h = window.innerHeight;
 				var a = w / h;
+				// エンジン側ストレッチと同じ式の実効倍率。
+				// 安全マージンは論理px 基準なので、この倍率で
+				// CSS px へ換算してから帯から差し引く。
+				var scale = Math.min(w / 1152, h / 720);
+				var inset = Math.ceil(SAFETY_INSET_LOGICAL * scale);
 				var side = 0;
 				var band = 0;
 				if (a > RATIO) {
-					side = Math.round((w - h * RATIO) / 2);
+					side = Math.round((w - h * RATIO) / 2) - inset;
 				} else if (a < RATIO) {
-					band = Math.round((h - w / RATIO) / 2);
+					band = Math.round((h - w / RATIO) / 2) - inset;
+				}
+				if (side < 12) {
+					side = 0;
+				}
+				if (band < 12) {
+					band = 0;
 				}
 				panels.left.style.display = side > 0 ? 'block' : 'none';
 				panels.right.style.display = side > 0 ? 'block' : 'none';
@@ -287,7 +313,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":48421308,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":48421420,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
