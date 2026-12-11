@@ -71,7 +71,10 @@ body {
    食い込んだ状態（実機報告あり）でもパネルが UI に一切
    かぶらないようにするため。詳細は下のスクリプト側の注記。 */
 .side-art {
-	position: absolute;
+	/* 2026-12-11：位置はスクリプトがキャンバスの実矩形
+	   （getBoundingClientRect＝ビューポート座標）から
+	   left/top/width/height で直接指定するため fixed にする */
+	position: fixed;
 	z-index: 1;
 	display: none;
 	pointer-events: none;
@@ -81,33 +84,13 @@ body {
 }
 
 #side-art-left, #side-art-right {
-	top: 0;
-	height: 100%;
 	background-size: auto 100%;
 	background-position: center center;
 }
 
-#side-art-left {
-	left: 0;
-}
-
-#side-art-right {
-	right: 0;
-}
-
 #side-art-top, #side-art-bottom {
-	left: 0;
-	width: 100%;
 	background-size: cover;
 	background-position: center center;
-}
-
-#side-art-top {
-	top: 0;
-}
-
-#side-art-bottom {
-	bottom: 0;
 }
 
 #canvas:focus {
@@ -239,65 +222,105 @@ body {
 		<div id="side-art-bottom" class="side-art"></div>
 		<script>
 		// レターボックス帯の位置にアートパネルを合わせる。
-		// ゲームの論理比率（1152x720）とウィンドウ比率の差から
-		// 帯の幅／高さを計算し、帯がある側のパネルだけを表示する。
-		// ただし帯の内側には安全マージン（SAFETY_INSET_LOGICAL＝
-		// 64 論理px）を空ける。ゲームの UI は本来コンテンツ領域
-		// （1152x720）の内側に収まる設計だが、レイアウトの
-		// はみ出しや表示状態の差異で帯の領域へ数十論理px
-		// 食い込むことがあり（2026-12-09 実機報告：ガチャ画面の
-		// タイトル文字が帯へ約38論理px、▶ボタンがコンテンツ端
-		// から約31論理px はみ出してパネルに隠れた）、不透明な
-		// パネルを帯いっぱいに敷くとその UI を覆ってしまう。
-		// マージンを引いた残りが細すぎる（12px 未満）場合は
-		// パネル自体を出さない。
+		// 2026-12-11 方式変更：帯の位置・幅は「ウィンドウ寸法と
+		// 論理比からの計算」ではなく、キャンバス要素の実際の
+		// 表示矩形（getBoundingClientRect）を唯一の基準にする。
+		// アプリ内ブラウザ（WKWebView 等）では innerWidth と
+		// 実際に描画されるキャンバスの矩形がずれる場合があり、
+		// ウィンドウ寸法基準の計算だと柱がゲーム画面に被る／
+		// 帯から外れる事故が起きうるため。キャンバスの内側で
+		// エンジンが 1152x720 を keep ストレッチで中央に置く
+		// 領域（コンテンツ矩形）を矩形から逆算し、帯＝キャンバス
+		// 端からコンテンツ端までの余白として柱を置く。
+		// 帯の内側には安全マージン（SAFETY_INSET_LOGICAL＝
+		// 64 論理px）を空ける（2026-12-09 の対処を継承：ゲーム
+		// UI が帯へ食い込む状態でも不透明パネルが UI に被ら
+		// ないようにするため）。マージンを引いた残りが細すぎる
+		// （12 CSS px 未満）場合はパネル自体を出さない。
+		// 追随：resize／orientationchange／visualViewport の
+		// resize・scroll／キャンバスの ResizeObserver に加え、
+		// requestAnimationFrame での定期確認（署名が変わった
+		// ときだけ書き直す）で、イベントを取りこぼす環境でも
+		// 柱が実矩形からずれ続けないようにする。
 		(function () {
-			var RATIO = 1152 / 720;
+			var LOGICAL_W = 1152;
+			var LOGICAL_H = 720;
 			var SAFETY_INSET_LOGICAL = 64;
+			var MIN_PANEL_PX = 12;
+			var canvas = document.getElementById('canvas');
 			var panels = {
 				left: document.getElementById('side-art-left'),
 				right: document.getElementById('side-art-right'),
 				top: document.getElementById('side-art-top'),
 				bottom: document.getElementById('side-art-bottom')
 			};
+			var lastKey = '';
+			function place(panel, x, y, w, h) {
+				if (w < MIN_PANEL_PX || h < MIN_PANEL_PX) {
+					panel.style.display = 'none';
+					return;
+				}
+				panel.style.display = 'block';
+				panel.style.left = Math.round(x) + 'px';
+				panel.style.top = Math.round(y) + 'px';
+				panel.style.width = Math.round(w) + 'px';
+				panel.style.height = Math.round(h) + 'px';
+			}
 			function layout() {
-				var w = window.innerWidth;
-				var h = window.innerHeight;
-				var a = w / h;
-				// エンジン側ストレッチと同じ式の実効倍率。
-				// 安全マージンは論理px 基準なので、この倍率で
-				// CSS px へ換算してから帯から差し引く。
-				var scale = Math.min(w / 1152, h / 720);
+				if (!canvas) {
+					return;
+				}
+				var rect = canvas.getBoundingClientRect();
+				if (rect.width < 10 || rect.height < 10) {
+					return;
+				}
+				var vv = window.visualViewport;
+				var key = [rect.left, rect.top, rect.width, rect.height,
+					vv ? vv.width : 0, vv ? vv.height : 0,
+					vv ? vv.offsetLeft : 0, vv ? vv.offsetTop : 0]
+					.join(',');
+				if (key === lastKey) {
+					return;
+				}
+				lastKey = key;
+				// エンジンの keep ストレッチと同じ式：コンテンツ
+				// 矩形はキャンバス矩形の中央に最大倍率で収まる。
+				var scale = Math.min(rect.width / LOGICAL_W, rect.height / LOGICAL_H);
+				var contentW = LOGICAL_W * scale;
+				var contentH = LOGICAL_H * scale;
+				var contentLeft = rect.left + (rect.width - contentW) / 2;
+				var contentTop = rect.top + (rect.height - contentH) / 2;
 				var inset = Math.ceil(SAFETY_INSET_LOGICAL * scale);
-				var side = 0;
-				var band = 0;
-				if (a > RATIO) {
-					side = Math.round((w - h * RATIO) / 2) - inset;
-				} else if (a < RATIO) {
-					band = Math.round((h - w / RATIO) / 2) - inset;
-				}
-				if (side < 12) {
-					side = 0;
-				}
-				if (band < 12) {
-					band = 0;
-				}
-				panels.left.style.display = side > 0 ? 'block' : 'none';
-				panels.right.style.display = side > 0 ? 'block' : 'none';
-				if (side > 0) {
-					panels.left.style.width = side + 'px';
-					panels.right.style.width = side + 'px';
-				}
-				panels.top.style.display = band > 0 ? 'block' : 'none';
-				panels.bottom.style.display = band > 0 ? 'block' : 'none';
-				if (band > 0) {
-					panels.top.style.height = band + 'px';
-					panels.bottom.style.height = band + 'px';
-				}
+				place(panels.left, rect.left, rect.top,
+					(contentLeft - rect.left) - inset, rect.height);
+				place(panels.right, contentLeft + contentW + inset, rect.top,
+					(rect.left + rect.width) - (contentLeft + contentW) - inset,
+					rect.height);
+				place(panels.top, rect.left, rect.top,
+					rect.width, (contentTop - rect.top) - inset);
+				place(panels.bottom, rect.left, contentTop + contentH + inset,
+					rect.width,
+					(rect.top + rect.height) - (contentTop + contentH) - inset);
 			}
 			window.addEventListener('resize', layout);
 			window.addEventListener('orientationchange', layout);
+			if (window.visualViewport) {
+				window.visualViewport.addEventListener('resize', layout);
+				window.visualViewport.addEventListener('scroll', layout);
+			}
+			if (typeof ResizeObserver !== 'undefined' && canvas) {
+				new ResizeObserver(layout).observe(canvas);
+			}
+			var lastCheck = 0;
+			function watch(ts) {
+				if (!lastCheck || ts - lastCheck >= 200) {
+					lastCheck = ts;
+					layout();
+				}
+				requestAnimationFrame(watch);
+			}
 			layout();
+			requestAnimationFrame(watch);
 		}());
 		</script>
 
@@ -313,7 +336,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":50023600,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":50041388,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
