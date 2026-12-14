@@ -115,6 +115,11 @@ body {
 	justify-content: center;
 	align-items: center;
 	visibility: hidden;
+	/* 第40便（2026-12-14）：ローディング表示は帯アートパネル
+	   （.side-art、z-index: 1）より常に手前に置く。読み込み中は
+	   下のスクリプト側でも柱を出さないようにしてあるが、重ね順
+	   でも二重に守る。 */
+	z-index: 10;
 }
 
 #status-splash {
@@ -255,6 +260,26 @@ body {
 				bottom: document.getElementById('side-art-bottom')
 			};
 			var lastKey = '';
+			// 第40便（2026-12-14）：ローディング中（#status が DOM に
+			// ある間）は柱を一切出さない。エンジン起動前のキャンバスは
+			// 既定の 300x150 のまま左上にあり、その矩形から帯を計算
+			// すると、幅16px・高さ150px の柱の切れ端がローディング
+			// 画面の左上（x=0 と x=284）に表示されてしまう。これが
+			// 実機報告「ローディング画面の左端の帯」の正体（帯は
+			// 読み込み完了までキャンバスが拡大されないため、読み込み
+			// 中ずっと残る）。#status はゲーム開始時にエンジン側
+			// スクリプトが remove() で取り除くので、それまでは柱を
+			// 隠し続け、消えた後にだけ配置する。statusSeen は、この
+			// スクリプトが #status の要素より先に解釈される一瞬
+			// （まだ要素が存在しない）を「読み込み前」と見分ける印。
+			var statusSeen = false;
+			function hidePanels() {
+				panels.left.style.display = 'none';
+				panels.right.style.display = 'none';
+				panels.top.style.display = 'none';
+				panels.bottom.style.display = 'none';
+				lastKey = '';
+			}
 			function place(panel, x, y, w, h) {
 				if (w < MIN_PANEL_PX || h < MIN_PANEL_PX) {
 					panel.style.display = 'none';
@@ -268,6 +293,18 @@ body {
 			}
 			function layout() {
 				if (!canvas) {
+					return;
+				}
+				// 第40便：ローディング表示が残っている間は柱を出さない
+				// （詳しくは hidePanels 上の注記）。読み込み失敗時
+				// （#status が notice のまま残る）も柱は出ない。
+				if (document.getElementById('status')) {
+					statusSeen = true;
+					hidePanels();
+					return;
+				}
+				if (!statusSeen) {
+					hidePanels();
 					return;
 				}
 				var rect = canvas.getBoundingClientRect();
@@ -336,7 +373,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":85788320,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":67601540,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
