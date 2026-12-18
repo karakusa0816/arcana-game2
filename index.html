@@ -373,7 +373,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87092208,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":96056996,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -475,6 +475,103 @@ const engine = new Engine(GODOT_CONFIG);
 			setStatusMode('hidden');
 		}, displayFailureNotice);
 	}
+}());
+		</script>
+
+		<!-- OP動画オーバーレイ（第76便追加分）：序章第8話の最終
+			パート読了後に、Godot 側から
+			window.ArcanaOpVideo.show(videoId) で表示する。
+			YouTube IFrame API で終了を検知して自動で閉じる。
+			閉じるボタンは常時有効で、読み込み失敗時も詰まらない。 -->
+		<div id="op-video-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(4,5,16,0.94); align-items:center; justify-content:center;">
+			<div style="position:relative; width:min(96vw, 128vh);">
+				<div style="position:relative; width:100%; padding-top:56.25%; background:#000;">
+					<div id="op-video-player" style="position:absolute; inset:0;"></div>
+					<button id="op-video-tap" type="button" style="position:absolute; inset:0; width:100%; height:100%; background:rgba(10,12,30,0.88); color:#ffe9a8; font-size:20px; border:1px solid #8a7a3a; cursor:pointer;">▶ タップで再生</button>
+				</div>
+				<button id="op-video-close" type="button" style="position:absolute; top:-52px; right:0; width:44px; height:44px; font-size:22px; line-height:1; background:#171b39; color:#ffffff; border:1px solid #8a7a3a; border-radius:6px; cursor:pointer;">✕</button>
+			</div>
+		</div>
+		<script>
+(function () {
+	var overlay = document.getElementById('op-video-overlay');
+	var tapBtn = document.getElementById('op-video-tap');
+	var closeBtn = document.getElementById('op-video-close');
+	var player = null;
+	var apiReady = false;
+	var apiCallbacks = [];
+	var pendingId = null;
+
+	function flushApi() {
+		var cbs = apiCallbacks;
+		apiCallbacks = [];
+		for (var i = 0; i < cbs.length; i++) { cbs[i](); }
+	}
+
+	// YouTube IFrame API の読み込み（初回表示時に遅延ロード。
+	// オフライン等で読み込めなくても、閉じるボタンは有効なまま）
+	function loadApi(done) {
+		if (window.YT && window.YT.Player) { done(); return; }
+		apiCallbacks.push(done);
+		if (apiReady) { flushApi(); return; }
+		if (!document.getElementById('op-video-yt-api')) {
+			var tag = document.createElement('script');
+			tag.id = 'op-video-yt-api';
+			tag.src = 'https://www.youtube.com/iframe_api';
+			document.head.appendChild(tag);
+			var prev = window.onYouTubeIframeAPIReady;
+			window.onYouTubeIframeAPIReady = function () {
+				if (prev) { prev(); }
+				apiReady = true;
+				flushApi();
+			};
+		}
+	}
+
+	function createPlayer(videoId) {
+		player = new window.YT.Player('op-video-player', {
+			videoId: videoId,
+			playerVars: { playsinline: 1, rel: 0 },
+			events: {
+				onReady: function (ev) { ev.target.playVideo(); },
+				onStateChange: function (ev) {
+					if (ev.data === window.YT.PlayerState.ENDED) { hide(); }
+				},
+				onError: function () { hide(); }
+			}
+		});
+	}
+
+	function show(videoId) {
+		window.ArcanaOpVideo.closed = false;
+		pendingId = videoId;
+		tapBtn.style.display = 'block';
+		overlay.style.display = 'flex';
+	}
+
+	function hide() {
+		if (player && player.destroy) {
+			try { player.destroy(); } catch (e) { /* ignore */ }
+		}
+		player = null;
+		pendingId = null;
+		overlay.style.display = 'none';
+		window.ArcanaOpVideo.closed = true;
+	}
+
+	tapBtn.addEventListener('click', function () {
+		tapBtn.style.display = 'none';
+		if (!pendingId) { return; }
+		var id = pendingId;
+		loadApi(function () { createPlayer(id); });
+	});
+	closeBtn.addEventListener('click', hide);
+
+	window.ArcanaOpVideo = {
+		closed: true,
+		show: show,
+		hide: hide
+	};
 }());
 		</script>
 	</body>
