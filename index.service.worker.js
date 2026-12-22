@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797914350|12144610';
+const CACHE_VERSION = '1797926927|12203365';
 /** @type {string} */
 const CACHE_PREFIX = 'ARCANA-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
